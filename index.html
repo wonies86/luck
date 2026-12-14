@@ -1152,7 +1152,7 @@ var Core=(function(){
       var cc=ctx(), s2=activeSrc(cc)==='wheel'?'wheel':'top5';
       var cl=a==='candsave'?[cands&&cands[i]]:(cands||[]), added=0;
       cl.forEach(function(cd){ if(cd&&addPick(cd.nums,nr2,s2)) added++; });
-      if(added){ savePicks(); renderAll(); toast(nr2+'회 '+(s2==='wheel'?'휠링':'TOP5')+' '+added+'줄을 기록했어요'); } else toast('이미 기록한 조합이에요');
+      if(added){ savePicks(); renderAll(); toast(nr2+'회 '+(s2==='wheel'?'휠링':'TOP5')+' '+added+'줄 기록했어요'); } else toast('이미 기록한 조합이에요');
     }
   });
   $('#drawBtn').addEventListener('click',drawNext);
