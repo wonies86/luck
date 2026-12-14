@@ -1146,7 +1146,6 @@ var Core=(function(){
     else if(a==='candmode'){
       var m=b.dataset.mode; if(m===candMode) return;
       setCandMode(m); renderStats();
-      toast(m==='wheel'?'분산 커버링(휠링)으로 바꿨어요':'집중 추천으로 바꿨어요');
     }
     else if(a==='candsave'||a==='candsaveall'){
       var nr2=nextRound(); if(nr2<target.round){ toast(nr2+'회는 이미 추첨됐어요. 당첨번호를 먼저 업데이트해 주세요'); return; }
