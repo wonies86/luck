@@ -52,6 +52,11 @@ header{display:flex;flex-direction:column;gap:6px}
 nav.tabs{display:flex;gap:4px;background:var(--surface2);padding:4px;border-radius:10px}
 nav.tabs a{flex:1;text-align:center;text-decoration:none;color:var(--muted);padding:9px 2px;white-space:nowrap;border-radius:7px;font-weight:500;font-size:14px}
 nav.tabs a[aria-current="page"]{background:var(--surface);color:var(--fg);font-weight:700;box-shadow:0 1px 0 var(--line)}
+.seg{display:flex;gap:4px;background:var(--surface2);padding:4px;border-radius:10px}
+.seg button{flex:1;min-width:0;border:0;background:transparent;color:var(--muted);padding:8px 4px;border-radius:7px;font-family:var(--f-body);font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);font-weight:700;box-shadow:0 1px 0 var(--line)}
+.cov{display:flex;flex-direction:column;gap:8px;padding:10px 12px;background:var(--surface2);border-radius:10px}
+.cov h3{font-size:13px;font-weight:600;color:var(--muted)}
 section[hidden]{display:none}
 .stack{display:flex;flex-direction:column;gap:14px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
@@ -504,6 +509,95 @@ var Core=(function(){
     }
     return out;
   }
+  function wheelDfs(subs,K,pool,need,cap){
+    var cnt=[],chosen=[],sol=null,nodes=0,budget=80000,i,q,t;
+    for(i=0;i<=45;i++) cnt.push(0);
+    function deficitOk(left){
+      for(q=0;q<pool.length;q++){ var x=pool[q], d=need[x]-cnt[x]; if(d<0||d>left) return false; }
+      return true;
+    }
+    function overlaps(nums){
+      for(q=0;q<chosen.length;q++){ var o=chosen[q], c=0;
+        for(t=0;t<6;t++) if(o.indexOf(nums[t])>=0) c++;
+        if(c>3) return true; }
+      return false;
+    }
+    function dfs(depth){
+      if(sol||nodes>budget) return;
+      if(depth===K){
+        for(q=0;q<pool.length;q++) if(cnt[pool[q]]<need[pool[q]]) return;
+        sol=chosen.slice(); return;
+      }
+      nodes++;
+      if(!deficitOk(K-depth)) return;
+      for(var s=0;s<subs.length;s++){
+        var nums=subs[s].nums, ok=true;
+        for(t=0;t<6;t++){ if(cnt[nums[t]]>=cap[nums[t]]){ ok=false; break; } }
+        if(!ok) continue;
+        if(overlaps(nums)) continue;
+        var dup=false;
+        for(t=0;t<chosen.length;t++) if(key(chosen[t])===key(nums)){ dup=true; break; }
+        if(dup) continue;
+        for(t=0;t<6;t++) cnt[nums[t]]++;
+        chosen.push(nums);
+        dfs(depth+1);
+        chosen.pop();
+        for(t=0;t<6;t++) cnt[nums[t]]--;
+        if(sol||nodes>budget) return;
+      }
+    }
+    dfs(0);
+    return sol;
+  }
+  /* 5게임 분산 커버링(약식 휠링): 유력 번호 14개를 5줄에 골고루 2회 이상 배치 */
+  function wheelCombos(p,K,past,opt){
+    K=K||5; opt=opt||{};
+    var ord=[],i,q;
+    for(i=1;i<=45;i++) ord.push(i);
+    ord.sort(function(a,b){ return p[b]-p[a]||a-b; });
+    var poolN=Math.min(opt.pool||14,20), pool=ord.slice(0,poolN).sort(num);
+    var slots=K*6, base=Math.floor(slots/poolN);
+    var need=[],cap=[];
+    pool.forEach(function(x){ need[x]=base; cap[x]=base+1; });
+    var lg=pool.map(function(x){ return Math.log(p[x]/PB0); });
+    var lo=opt.sumMin!=null?opt.sumMin:90, hi=opt.sumMax!=null?opt.sumMax:190;
+    var olo=Math.max(0,opt.oddMin!=null?opt.oddMin:1), ohi=Math.min(6,opt.oddMax!=null?opt.oddMax:5);
+    var plans=[
+      {sumMin:lo,sumMax:hi,oddMin:Math.max(2,olo),oddMax:Math.min(4,ohi),maxRun:1},
+      {sumMin:lo,sumMax:hi,oddMin:olo,oddMax:ohi,maxRun:1},
+      {sumMin:Math.max(21,lo-20),sumMax:Math.min(255,hi+20),oddMin:olo,oddMax:ohi,maxRun:2}
+    ];
+    for(var pi=0;pi<plans.length;pi++){
+      var pl=plans[pi], subs=[];
+      (function gen(st,cur,sc){
+        if(cur.length===6){
+          var nums=[]; for(var k=0;k<6;k++) nums.push(pool[cur[k]]);
+          nums.sort(num);
+          var s=0,odd=0,j; for(j=0;j<6;j++){ s+=nums[j]; if(nums[j]%2) odd++; }
+          if(s<pl.sumMin||s>pl.sumMax) return;
+          if(odd<pl.oddMin||odd>pl.oddMax) return;
+          if(runs(nums)>pl.maxRun) return;
+          if(past&&past.has(key(nums))) return;
+          subs.push({nums:nums,idx:Math.exp(sc)});
+          return;
+        }
+        for(var k2=st;k2<=poolN-(6-cur.length);k2++){ cur.push(k2); gen(k2+1,cur,sc+lg[k2]); cur.pop(); }
+      })(0,[],0);
+      if(subs.length<K) continue;
+      subs.sort(function(a,b){ return b.idx-a.idx; });
+      var sol=wheelDfs(subs,K,pool,need,cap);
+      if(sol){
+        var counts=[]; for(i=0;i<=45;i++) counts.push(0);
+        sol.forEach(function(ns){ ns.forEach(function(x){ counts[x]++; }); });
+        var lines=sol.map(function(ns,q2){
+          var idx=1; ns.forEach(function(x){ idx*=p[x]/PB0; });
+          return {nums:ns,idx:idx};
+        });
+        return {lines:lines,pool:pool,counts:counts,need:base,cap:base+1,relaxed:pi>0,plan:pl};
+      }
+    }
+    return null;
+  }
   function backtest(L,bt){
     var n=L.length; if(n<bt+100) return null;
     var h6=0,hc=0,cn=0,t;
@@ -549,7 +643,7 @@ var Core=(function(){
     }
     var p=parseDraws(raw); p.how='lines'; return p;
   }
-  return {parseUpdate:parseUpdate,predict:predict,topCombos:topCombos,backtest:backtest,zoneCounts:zoneCounts,profile:profile,score:score,candidates:candidates,nextDraw:nextDraw,parseNums:parseNums,valid:valid,parseDraws:parseDraws,serialize:serialize,deserialize:deserialize,rank:rank,stats:stats,autoCond:autoCond,runs:runs,key:key,gen:gen,weights:weights};
+  return {parseUpdate:parseUpdate,predict:predict,topCombos:topCombos,wheelCombos:wheelCombos,backtest:backtest,zoneCounts:zoneCounts,profile:profile,score:score,candidates:candidates,nextDraw:nextDraw,parseNums:parseNums,valid:valid,parseDraws:parseDraws,serialize:serialize,deserialize:deserialize,rank:rank,stats:stats,autoCond:autoCond,runs:runs,key:key,gen:gen,weights:weights};
 })();
 </script>
 
@@ -692,17 +786,17 @@ var Core=(function(){
     var o={id:uid(),r:r,n:nums.slice(),t:Date.now()}; if(src) o.s=src; picks.push(o); return true;
   }
   function nextRound(){ var L=drawList(); return (L.length?L[L.length-1].r:target.round-1)+1; }
-  function isRec(nums,r){ var k=Core.key(nums); return picks.some(function(p){ return p.r===r&&p.s==='top5'&&Core.key(p.n)===k; }); }
+  function isRec(nums,r,src){ var k=Core.key(nums), s=src||'top5'; return picks.some(function(p){ return p.r===r&&p.s===s&&Core.key(p.n)===k; }); }
   function top5Summary(){
     var lines=0, pend=0, done=0, win=0, sumM=0, rs={}, byRank={};
     picks.forEach(function(p){
-      if(p.s!=='top5') return; lines++; var d=draws.get(p.r); if(!d){ pend++; return; }
+      if(p.s!=='top5'&&p.s!=='wheel') return; lines++; var d=draws.get(p.r); if(!d){ pend++; return; }
       var res=Core.rank(p.n,d); done++; sumM+=res.m; rs[p.r]=1; if(res.rank>0){ win++; byRank[res.rank]=(byRank[res.rank]||0)+1; }
     });
     if(!lines) return '';
     var ranks=Object.keys(byRank).map(Number).sort(function(a,b){return a-b}).map(function(k){ return k+'등 '+byRank[k]+'줄'; }).join(' · ');
     var body=done?'추첨이 끝난 '+Object.keys(rs).length+'회, '+done+'줄 중 <b>낙첨 '+(done-win)+'줄</b>, <b>당첨 '+win+'줄</b>'+(ranks?' ('+ranks+')':'')+'. 줄당 평균 일치는 '+(sumM/done).toFixed(2)+'개예요. 무작위로 6개를 고르면 평균 0.80개예요.':'아직 추첨이 끝난 기록이 없어요.';
-    return '<div class="card"><h2>분석 TOP 5 기록지</h2><p>'+body+(pend?' 추첨 전 '+pend+'줄은 결과를 기다리는 중이에요.':'')+'</p><p class="hint">당첨은 5등 이상(3개 이상 일치)이에요. 기록이 적을 때는 우연만으로도 결과가 크게 달라져요.</p></div>';
+    return '<div class="card"><h2>분석 기록지</h2><p>'+body+(pend?' 추첨 전 '+pend+'줄은 결과를 기다리는 중이에요.':'')+'</p><p class="hint">TOP5와 휠링으로 기록한 줄을 함께 세요. 당첨은 5등 이상(3개 이상 일치)이에요. 기록이 적을 때는 우연만으로도 결과가 크게 달라져요.</p></div>';
   }
   function saveGame(i){
     var g=games[i], r=roundVal(); if(!g||!g.nums) return false;
@@ -874,7 +968,7 @@ var Core=(function(){
         var res=d?Core.rank(p.n,d):null; if(res&&res.rank>0&&(best===0||res.rank<best)) best=res.rank;
         var balls=p.n.map(function(n){ var cls=''; if(d){ cls=d.n.indexOf(n)>=0?'hit':(n===d.b?'bonus':'miss'); } return ball(n,{sm:1,cls:cls}); }).join('');
         var badge=res?(res.rank>0?'<span class="rank win">'+res.rank+'등</span>':'<span class="rank">낙첨 · '+res.m+'개 일치</span>'):'';
-        return '<li class="pick"><span class="slot">'+String.fromCharCode(65+(k%26))+'</span><div class="balls">'+balls+'</div><div class="meta"><span class="info">'+(p.s==='top5'?'<span class="chip">분석 TOP5</span> ':'')+'합 '+sumOf(p.n)+' · 홀 '+oddOf(p.n)+' 짝 '+(6-oddOf(p.n))+'</span><div class="acts">'+badge+
+        return '<li class="pick"><span class="slot">'+String.fromCharCode(65+(k%26))+'</span><div class="balls">'+balls+'</div><div class="meta"><span class="info">'+(p.s==='top5'?'<span class="chip">분석 TOP5</span> ':p.s==='wheel'?'<span class="chip">분석 휠링</span> ':'')+'합 '+sumOf(p.n)+' · 홀 '+oddOf(p.n)+' 짝 '+(6-oddOf(p.n))+'</span><div class="acts">'+badge+
           '<button class="btn sm" type="button" data-act="del" data-id="'+p.id+'">삭제</button></div></div></li>';
       }).join('');
       var chip=d?'<span class="chip ok">당첨번호 확인됨</span>'+(best?'<span class="chip win">최고 '+best+'등</span>':''):'<span class="chip">추첨 전</span>';
@@ -896,7 +990,7 @@ var Core=(function(){
 
 
   /* 분석 */
-  var cands=null, ctxMemo=null;
+  var cands=null, ctxMemo=null, candMode=(function(){ var m=lsGet('luck.candsMode'); return m==='wheel'?'wheel':'focus'; })();
   function ctx(){
     var L=drawList(), sig=L.length+':'+(L.length?L[L.length-1].r:0);
     if(!ctxMemo||ctxMemo.sig!==sig){
@@ -905,7 +999,21 @@ var Core=(function(){
     }
     return ctxMemo;
   }
-  function recalcCands(){ var c=ctx(); c.pred=Core.predict(c.L); cands=Core.topCombos(c.pred.p,5,3,c.past); c.bt=Core.backtest(c.L,200); }
+  function recalcCands(){
+    var c=ctx(), a=Core.autoCond(Core.stats(c.L));
+    c.pred=Core.predict(c.L);
+    c.focus=Core.topCombos(c.pred.p,5,3,c.past);
+    c.wheel=Core.wheelCombos(c.pred.p,5,c.past,{sumMin:a.sumMin,sumMax:a.sumMax,oddMin:a.oddMin,oddMax:a.oddMax});
+    c.bt=Core.backtest(c.L,200);
+    applyCands(c);
+  }
+  function activeSrc(c){ return (candMode==='wheel'&&c&&c.wheel&&c.wheel.lines&&c.wheel.lines.length)?'wheel':'top5'; }
+  function applyCands(c){ cands=(activeSrc(c)==='wheel')?c.wheel.lines:(c.focus||[]); }
+  function setCandMode(m){
+    candMode=m==='wheel'?'wheel':'focus';
+    lsSet('luck.candsMode',candMode);
+    applyCands(ctx());
+  }
   function pc(v,t){ var x=t?v/t*100:0; return (x>=10?Math.round(x):x.toFixed(1))+'%'; }
   function distCard(title,tbl,total,label,note){
     var ks=Object.keys(tbl).map(Number).sort(function(a,b){return a-b}); if(!ks.length) return '';
@@ -922,13 +1030,30 @@ var Core=(function(){
     for(i=1;i<=45;i++) ord.push(i); ord.sort(function(a,b){ return p[b]-p[a]||a-b; });
     var pcs=function(x){ return (p[x]*100).toFixed(1)+'%'; };
     var nr=(c.L.length?c.L[c.L.length-1].r:target.round-1)+1;
-    var stale=nr<target.round, allRec=cands.length>0&&cands.every(function(cd){ return isRec(cd.nums,nr); });
+    var stale=nr<target.round, wheel=activeSrc(c)==='wheel', w=c.wheel, src=wheel?'wheel':'top5';
+    var allRec=cands.length>0&&cands.every(function(cd){ return isRec(cd.nums,nr,src); });
+    var seg='<div class="seg" role="group" aria-label="추천 방식">'+
+      '<button type="button" data-act="candmode" data-mode="focus" aria-pressed="'+(wheel?'false':'true')+'">집중 추천</button>'+
+      '<button type="button" data-act="candmode" data-mode="wheel" aria-pressed="'+(wheel?'true':'false')+'">🛡️ 분산 커버링</button></div>';
     var recBar='<div class="bar"><p class="hint">'+(stale?nr+'회는 이미 추첨됐어요. 맨 위의 업데이트 버튼으로 당첨번호를 넣으면 다음 회차 후보가 나와요.':'기록해 두면 추첨 후 낙첨인지, 몇 등인지 내 번호 탭의 기록지에서 확인할 수 있어요.')+'</p><button class="btn sm primary" type="button" data-act="candsaveall"'+((stale||allRec)?' disabled':'')+'>'+(allRec?'기록됨':'5줄 모두 기록')+'</button></div>';
-    var h='<div class="card"><h2>다음 '+nr+'회 후보 TOP 5</h2>'+
-      '<p class="hint">번호마다 다음 회차에 나올 확률을 세 가지 통계(전체 출현 빈도, 최근 50회 출현 빈도, 직전 이후 쉰 기간별 출현율)로 계산해 합쳤어요. 그 확률이 높은 번호끼리 묶었고, 후보끼리 겹치는 번호는 3개 이하예요. 이미 1등이 나온 조합은 뺐어요.</p><ol class="picks">'+
-      cands.map(function(cd,q){ var odd=oddOf(cd.nums), rec=isRec(cd.nums,nr);
+    var title, lead, items, tail;
+    if(wheel&&w){
+      title='다음 '+nr+'회 분산 커버링(휠링) 5줄';
+      lead='유력 번호 '+w.pool.length+'개를 5게임에 골고루 분산해 한두 번호 빗나감으로 인한 전멸을 방지하는 휠링 시스템이에요. 번호마다 최소 '+w.need+'회씩 들어가고, 줄끼리 겹치는 번호는 3개 이하로 맞췄어요.';
+      items=cands.map(function(cd,q){ var odd=oddOf(cd.nums), rec=isRec(cd.nums,nr,src);
+        return '<li class="pick"><span class="slot">'+(q+1)+'</span><div class="balls">'+cd.nums.map(function(x){ return '<div class="it">'+ball(x,{sm:1})+'<span>'+pcs(x)+'</span></div>'; }).join('')+'</div><div class="meta"><span class="info">합 '+sumOf(cd.nums)+' · 홀 '+odd+' 짝 '+(6-odd)+' · 지수 ×'+cd.idx.toFixed(2)+'</span><div class="acts"><button class="btn sm" type="button" data-act="candsave" data-i="'+q+'"'+((rec||stale)?' disabled':'')+'>'+(rec?'기록됨':'기록')+'</button></div></div></li>';
+      }).join('');
+      tail='<div class="cov"><h3>유력 번호 '+w.pool.length+'개의 등장 횟수</h3>'+numList(w.pool,function(x){ return '×'+w.counts[x]; })+'</div>'+
+        '<p class="hint">'+(w.relaxed?'합계·홀짝 조건을 조금 넓혀서 맞췄어요. ':'')+'5줄을 합치면 유력 번호가 모두 '+w.need+'회 이상 들어가요. 한두 번호가 빗나가도 5줄이 전부 꽝이 될 위험은 줄지만, 줄 하나하나의 당첨 확률이 올라가는 건 아니에요.</p>';
+    } else {
+      title='다음 '+nr+'회 후보 TOP 5';
+      lead='번호마다 다음 회차에 나올 확률을 세 가지 통계(전체 출현 빈도, 최근 50회 출현 빈도, 직전 이후 쉰 기간별 출현율)로 계산해 합쳤어요. 그 확률이 높은 번호끼리 묶었고, 후보끼리 겹치는 번호는 3개 이하예요. 이미 1등이 나온 조합은 뺐어요.'+(candMode==='wheel'?' 이번 회차는 휠링 조건을 만족하는 5줄을 찾지 못해 집중 추천을 보여드려요.':'');
+      items=cands.map(function(cd,q){ var odd=oddOf(cd.nums), rec=isRec(cd.nums,nr,src);
         return '<li class="pick"><span class="slot">'+(q+1)+'</span><div class="balls">'+cd.nums.map(function(x){ return '<div class="it">'+ball(x,{sm:1})+'<span>'+pcs(x)+'</span></div>'; }).join('')+'</div><div class="meta"><span class="info">모델 지수 ×'+cd.idx.toFixed(2)+' · 합 '+sumOf(cd.nums)+' · 홀 '+odd+' 짝 '+(6-odd)+'</span><div class="acts"><button class="btn sm" type="button" data-act="candsave" data-i="'+q+'"'+((rec||stale)?' disabled':'')+'>'+(rec?'기록됨':'기록')+'</button></div></div></li>';
-      }).join('')+'</ol>'+recBar+'<p class="hint">공 아래 숫자는 그 번호의 예상 출현 확률이에요. 무작위라면 모든 번호가 13.3%예요. 모델 지수는 여섯 번호의 확률을 13.3% 대비 비율로 곱한 값이고, 1.00이면 무작위와 같아요.</p></div>';
+      }).join('');
+      tail='<p class="hint">공 아래 숫자는 그 번호의 예상 출현 확률이에요. 무작위라면 모든 번호가 13.3%예요. 모델 지수는 여섯 번호의 확률을 13.3% 대비 비율로 곱한 값이고, 1.00이면 무작위와 같아요.</p>';
+    }
+    var h='<div class="card">'+seg+'<h2>'+title+'</h2>'+'<p class="hint">'+lead+'</p><ol class="picks">'+items+'</ol>'+recBar+tail+'</div>';
     var labs=['직전 회차에 나옴','1회 쉼','2회 쉼','3~4회 쉼','5~7회 쉼','8~12회 쉼','13회 이상 쉼'], rows='';
     for(i=0;i<7;i++){ var rt=pr.ht[i]?pr.hz[i]/pr.ht[i]:0;
       rows+='<div class="drow"><span class="lb">'+labs[i]+'</span><span class="tr"><i style="width:'+(rt/.2*100)+'%"></i></span><span class="pc">'+(rt*100).toFixed(1)+'%</span></div>'; }
@@ -944,7 +1069,7 @@ var Core=(function(){
   function renderStats(){
     if($('#tab-stats').hidden) return;
     var c=ctx(), P=c.P, L=c.L, n=P.n, i; if(!L.length){ $('#statsBody').innerHTML='<div class="empty-state">당첨번호를 넣으면 분석이 나와요.</div>'; return; }
-    if(!cands) recalcCands();
+    if(!c.pred) recalcCands(); else applyCands(c);
     var last=L[L.length-1], h=predCard();
     h+='<div class="card"><h2>1등 번호의 모양 분포</h2><p class="hint">'+n+'회차 1등 번호를 여섯 가지 기준으로 나눠 본 분포예요. 진하게 표시된 줄이 가장 흔한 값이에요.</p><div class="dgrid">'+
       distCard('합계 (10 단위)',P.sumB,n,function(k){ return k===6?'~69':k===21?'210~':(k*10)+'~'+(k*10+9); })+
@@ -1018,11 +1143,17 @@ var Core=(function(){
       delTimer[id]=setTimeout(function(){ b.dataset.arm=''; b.textContent='삭제'; },3000);
     }
     else if(a==='copy'){ copyGroup(+b.dataset.r,b); }
+    else if(a==='candmode'){
+      var m=b.dataset.mode; if(m===candMode) return;
+      setCandMode(m); renderStats();
+      toast(m==='wheel'?'분산 커버링(휠링)으로 바꿨어요':'집중 추천으로 바꿨어요');
+    }
     else if(a==='candsave'||a==='candsaveall'){
       var nr2=nextRound(); if(nr2<target.round){ toast(nr2+'회는 이미 추첨됐어요. 당첨번호를 먼저 업데이트해 주세요'); return; }
+      var cc=ctx(), s2=activeSrc(cc)==='wheel'?'wheel':'top5';
       var cl=a==='candsave'?[cands&&cands[i]]:(cands||[]), added=0;
-      cl.forEach(function(cd){ if(cd&&addPick(cd.nums,nr2,'top5')) added++; });
-      if(added){ savePicks(); renderAll(); toast(nr2+'회 TOP5 '+added+'줄을 기록했어요'); } else toast('이미 기록한 조합이에요');
+      cl.forEach(function(cd){ if(cd&&addPick(cd.nums,nr2,s2)) added++; });
+      if(added){ savePicks(); renderAll(); toast(nr2+'회 '+(s2==='wheel'?'휠링':'TOP5')+' '+added+'줄을 기록했어요'); } else toast('이미 기록한 조합이에요');
     }
   });
   $('#drawBtn').addEventListener('click',drawNext);
