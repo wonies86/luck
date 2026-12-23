@@ -227,7 +227,8 @@ footer{font-size:12.5px;color:var(--muted);line-height:1.6}
 .lucky-meta b{color:var(--fg);font-size:13px}
 .saju-tags{display:flex;flex-wrap:wrap;gap:6px}
 .thirty-tools{margin-top:0}
-@media (max-width:339px){.seg button{font-size:11.5px;padding:8px 2px}}
+.pick.saju-line{border-color:var(--accent);background:var(--surface2)}
+@media (max-width:339px){.seg button{font-size:11.5px;padding:8px 2px}.pick .balls{gap:3px}.pick .ball.sm{width:29px}}
 </style>
 
 <div class="page">
@@ -322,7 +323,7 @@ footer{font-size:12.5px;color:var(--muted);line-height:1.6}
 
   <section id="tab-stats" class="stack" hidden>
     <div class="card" id="sajuCard">
-      <div><h2>🍀 오늘의 사주·재물운</h2><p class="hint">생년월일을 넣으면 오늘 일진·오행으로 재물운과 행운의 번호를 알려드려요. 입력한 정보는 이 브라우저에만 저장되고 어디에도 올라가지 않아요.</p></div>
+      <div><h2>🍀 오늘의 사주·재물운</h2><p class="hint">생년월일을 넣으면 오늘 일진·오행으로 재물운과 행운의 번호 6개를 알려드려요. 입력한 정보는 이 브라우저에만 저장되고 어디에도 올라가지 않아요.</p></div>
       <div class="saju-form">
         <div class="saju-row">
           <input type="date" id="sajuDate" aria-label="생년월일" min="1950-01-01" max="2050-12-31" autocomplete="off">
@@ -760,32 +761,48 @@ var Core=(function(){
       :('오늘의 '+eA+' 기운과 내 일간 '+eB+iB+' 같은 기운이에요. 균형은 좋지만 고집이 나올 수 있어요.');
     var rnd=seedRnd('luck-saju|'+inp.cal+'|'+inp.date+'|'+(inp.hour==null?'-':inp.hour)+'|'+t.y+'-'+t.m+'-'+t.d);
     var sup=(b+4)%5, used=[], lucky=[];
-    [[a,2],[b,2],[sup,1]].forEach(function(pr){
+    [[a,2],[b,2],[sup,2]].forEach(function(pr){
       var pl=numsOfElem(pr[0]).filter(function(x){ return used.indexOf(x)<0; });
       for(var i=0;i<pr[1]&&pl.length;i++){ var idx=Math.floor(rnd()*pl.length), n=pl.splice(idx,1)[0]; used.push(n); lucky.push({n:n,e:pr[0]}); }
     });
     lucky.sort(function(x,y){ return x.n-y.n; });
     return {t:t,today:tp,todayLunar:solarToLunar(t.y,t.m,t.d),birth:bp,solar:solar,lunar:lunar,zodiac:zodiac,hour:hp,rel:rel,relTxt:relTxt,brel:brel,score:score,lvl:lvl,luckSup:sup,lucky:lucky};
   }
-  /* 30개 0중복 5줄: 1~45에서 겹치지 않는 30개를 골라 5게임으로 나눈다. 사주 행운 번호는 먼저 넣고 나머지는 예상 확률 순으로 채운다. */
+  /* 0중복 30: 사주 행운 번호 6개가 있으면 A줄(1,000원)은 그 6개로 고정하고, B~E줄(4,000원)은 A를 뺀 나머지 중 예상 확률 상위 24개를 섞어 4게임으로 나눈다. 사주가 없으면 30개를 5게임에 섞어 나눈다. */
   function disjoint30(p,past,opt){
     opt=opt||{}; var rnd=opt.rnd||Math.random, i, k;
     var ord=[]; for(i=1;i<=45;i++) ord.push(i);
     if(p) ord.sort(function(a,b){ return p[b]-p[a]||a-b; });
-    var pool=[], lucky=opt.lucky||[];
-    lucky.forEach(function(n){ if(n>=1&&n<=45&&pool.indexOf(n)<0) pool.push(n); });
-    for(i=0;i<ord.length&&pool.length<30;i++) if(pool.indexOf(ord[i])<0) pool.push(ord[i]);
-    var nums=pool.slice(0,30), lines=[], tries=0;
-    do{
-      var arr=nums.slice();
-      for(i=arr.length-1;i>0;i--){ k=Math.floor(rnd()*(i+1)); var tmp=arr[i]; arr[i]=arr[k]; arr[k]=tmp; }
-      lines=[]; for(i=0;i<5;i++) lines.push(arr.slice(i*6,i*6+6).sort(num));
-      tries++;
-    } while(tries<200 && lines.some(function(l){ return past&&past.has(key(l)); }));
+    var lseen={}, lucky=[];
+    (opt.lucky||[]).forEach(function(n){ if(n>=1&&n<=45&&!lseen[n]){ lseen[n]=1; lucky.push(n); } });
+    lucky.sort(num);
+    var saju=lucky.length>=6;
+    if(saju) lucky=lucky.slice(0,6).sort(num);
+    var arr, rest=[], tries=0, lines=[];
+    var shuffle=function(a){ for(i=a.length-1;i>0;i--){ k=Math.floor(rnd()*(i+1)); var tmp=a[i]; a[i]=a[k]; a[k]=tmp; } };
+    var isPast=function(l){ return past&&past.has(key(l)); };
+    if(saju){
+      for(i=0;i<ord.length&&rest.length<24;i++) if(!lseen[ord[i]]) rest.push(ord[i]);
+      do{
+        arr=rest.slice(); shuffle(arr);
+        lines=[]; for(i=0;i<4;i++) lines.push(arr.slice(i*6,i*6+6).sort(num));
+        tries++;
+      } while(tries<200 && lines.some(isPast));
+      lines=[lucky.slice()].concat(lines);
+    } else {
+      var pool=lucky.slice();
+      for(i=0;i<ord.length&&pool.length<30;i++) if(pool.indexOf(ord[i])<0) pool.push(ord[i]);
+      var nums=pool.slice(0,30);
+      do{
+        arr=nums.slice(); shuffle(arr);
+        lines=[]; for(i=0;i<5;i++) lines.push(arr.slice(i*6,i*6+6).sort(num));
+        tries++;
+      } while(tries<200 && lines.some(isPast));
+    }
     var flat=[]; lines.forEach(function(l){ flat=flat.concat(l); });
-    var uniq={}; flat.forEach(function(x){ uniq[x]=1; });
+    var fseen={}; flat.forEach(function(x){ fseen[x]=1; });
     var out=lines.map(function(ns){ var s=0,odd=0; ns.forEach(function(x){ s+=x; if(x%2) odd++; }); return {nums:ns,sum:s,odd:odd}; });
-    return {lines:out,flat:flat,uniq:Object.keys(uniq).length,lucky:lucky.filter(function(x){ return flat.indexOf(x)>=0; })};
+    return {lines:out,flat:flat,uniq:Object.keys(fseen).length,lucky:lucky.filter(function(x){ return flat.indexOf(x)>=0; }),saju:saju,sajuNums:saju?lucky.slice():[]};
   }
 
   function findRound(raw,lab){
@@ -1167,7 +1184,8 @@ var Core=(function(){
     var c=ctx(); if(!c.thirty) return;
     var nr=nextRound();
     var lines=c.thirty.lines.map(function(cd,q){ return String.fromCharCode(65+q)+'  '+cd.nums.map(function(n){ return (n<10?'0':'')+n; }).join(' '); });
-    var text=nr+'회 30개 0중복\n'+lines.join('\n');
+    var sj30=c.thirty.saju&&c.thirty.sajuNums&&c.thirty.sajuNums.length===6;
+    var text=nr+'회 '+(sj30?'사주 1,000원 + 0중복 4,000원':'30개 0중복')+'\n'+lines.join('\n');
     var done=function(){ toast('5줄을 복사했어요'); };
     var fail=function(){
       var box=document.getElementById('cpThirty'); if(!box) return;
@@ -1230,18 +1248,22 @@ var Core=(function(){
     var seg='<div class="seg" role="group" aria-label="추천 방식">'+
       '<button type="button" data-act="candmode" data-mode="focus" aria-label="집중 추천" aria-pressed="'+(src==='top5'?'true':'false')+'">집중 추천</button>'+
       '<button type="button" data-act="candmode" data-mode="wheel" aria-label="분산 커버링 (휠링)" aria-pressed="'+(src==='wheel'?'true':'false')+'">🛡️ 분산 커버링</button>'+
-      '<button type="button" data-act="candmode" data-mode="thirty" aria-label="30개 0중복 (올꽝 최소)" aria-pressed="'+(src==='thirty'?'true':'false')+'">🎯 0중복 30</button></div>';
+      '<button type="button" data-act="candmode" data-mode="thirty" aria-label="사주 1,000원 + 0중복 4,000원 (30개 0중복)" aria-pressed="'+(src==='thirty'?'true':'false')+'">🎯 0중복 30</button></div>';
     var recBar='<div class="bar"><p class="hint">'+(stale?nr+'회는 이미 추첨됐어요. 맨 위의 업데이트 버튼으로 당첨번호를 넣으면 다음 회차 후보가 나와요.':'기록해 두면 추첨 후 낙첨인지, 몇 등인지 내 번호 탭의 기록지에서 확인할 수 있어요.')+'</p><button class="btn sm primary" type="button" data-act="candsaveall"'+((stale||allRec)?' disabled':'')+'>'+(allRec?'기록됨':'5줄 모두 기록')+'</button></div>';
     var title, lead, items, tail, topTools='';
     if(thirty&&c.thirty){
-      var th=c.thirty;
-      title='다음 '+nr+'회 30개 0중복 5줄';
-      lead='1~45 가운데 겹치는 번호 없이 30개를 골라 5게임에 6개씩 나눠 담았어요. 5게임 기준 올꽝 확률을 20만 번 시뮬레이션했을 때 88.03%로 가장 낮았어요.'+(th.lucky.length?' 오늘의 사주 행운 번호 '+th.lucky.join(', ')+'번도 30개 안에 넣었어요.':'');
+      var th=c.thirty, sj=!!(th.saju&&th.sajuNums&&th.sajuNums.length===6);
+      title='다음 '+nr+'회 '+(sj?'사주 1,000원 + 0중복 4,000원':'30개 0중복 5줄');
+      lead=sj
+        ?'A줄은 오늘의 사주 재물운 행운 번호 '+th.sajuNums.join(', ')+'번 6개를 그대로 담은 <b>사주 1,000원(1줄)</b>, B~E줄은 A줄을 뺀 나머지 번호 중 예상 확률 상위 24개를 섞은 <b>0중복 4,000원(4줄)</b>이에요. 5줄 전체 30개가 서로 겹치지 않아요.'
+        :'1~45 가운데 겹치는 번호 없이 30개를 골라 5게임에 6개씩 나눠 담았어요. 사주를 입력하면 A줄이 <b>사주 1,000원</b> 집중 1줄로 바뀌고, B~E줄은 <b>0중복 4,000원</b> 4줄이 돼요.';
+      lead+=' 5게임 기준 올꽝 확률을 20만 번 시뮬레이션했을 때 88.03%로 가장 낮았어요.';
       topTools='<div class="bar thirty-tools"><div class="grp"><button class="btn" type="button" data-act="thirtyregen">🎲 다시 섞기</button><button class="btn primary" type="button" data-act="thirtycopy">📋 5줄 한 번에 복사</button></div><span class="chip ok">30개 모두 다름 ✓</span></div>';
-      items=cands.map(function(cd,q){ var rec=isRec(cd.nums,nr,src);
-        return '<li class="pick"><span class="slot">'+'ABCDE'.charAt(q)+'</span><div class="balls">'+cd.nums.map(function(x){ return ball(x,{sm:1}); }).join('')+'</div><div class="meta"><span class="info">합 '+cd.sum+' · 홀 '+cd.odd+' 짝 '+(6-cd.odd)+'</span><div class="acts"><button class="btn sm" type="button" data-act="candsave" data-i="'+q+'"'+((rec||stale)?' disabled':'')+'>'+(rec?'기록됨':'기록')+'</button></div></div></li>';
+      items=cands.map(function(cd,q){ var rec=isRec(cd.nums,nr,src), isA=sj&&q===0;
+        var tag=isA?'<span class="chip ok">🍀 사주 1,000원</span> ':'';
+        return '<li class="pick'+(isA?' saju-line':'')+'"><span class="slot">'+'ABCDE'.charAt(q)+'</span><div class="balls">'+cd.nums.map(function(x){ return ball(x,{sm:1}); }).join('')+'</div><div class="meta"><span class="info">'+tag+'합 '+cd.sum+' · 홀 '+cd.odd+' 짝 '+(6-cd.odd)+'</span><div class="acts"><button class="btn sm" type="button" data-act="candsave" data-i="'+q+'"'+((rec||stale)?' disabled':'')+'>'+(rec?'기록됨':'기록')+'</button></div></div></li>';
       }).join('');
-      tail='<div id="cpThirty"></div><p class="hint">번호가 겹치지 않아 한 번호는 한 줄에서만 맞아요. 30개를 채워도 15개는 비고, 3개 이상 맞아야 5등이에요. 당첨 확률 자체가 올라가는 건 아니고, 5줄이 전부 꽝이 될 위험을 줄이는 배치예요.</p>';
+      tail='<div id="cpThirty"></div><p class="hint">'+(sj?'A줄(사주 1,000원)은 오늘의 사주 번호 6개로 고정돼 다시 섞어도 그대로이고, 다시 섞기를 누르면 B~E줄(0중복 4,000원) 24개만 새로 섞여요. ':'지금은 사주가 비어 있어 30개를 5줄에 고르게 나눴어요. 사주를 입력하면 A줄이 사주 1,000원 1줄로 바뀌어요. ')+'번호가 겹치지 않아 한 번호는 한 줄에서만 맞아요. 30개를 채워도 15개는 비고, 3개 이상 맞아야 5등이에요. 당첨 확률 자체가 올라가는 건 아니고, 5줄이 전부 꽝이 될 위험을 줄이는 배치예요.</p>';
     } else if(wheel&&w){
       title='다음 '+nr+'회 분산 커버링(휠링) 5줄';
       lead='유력 번호 '+w.pool.length+'개를 5게임에 골고루 분산해 한두 번호 빗나감으로 인한 전멸을 방지하는 휠링 시스템이에요. 번호마다 최소 '+w.need+'회씩 들어가고, 줄끼리 겹치는 번호는 3개 이하로 맞췄어요.';
@@ -1409,7 +1431,7 @@ var Core=(function(){
   function renderSaju(){
     var box=$('#sajuResult'), s=loadSaju();
     $('#sajuClear').hidden=!s;
-    if(!s){ box.innerHTML='<div class="empty-state">생년월일을 넣고 <b>오늘 운세 보기</b>를 누르면 오늘 일진·오행·재물운과 행운의 번호 힌트가 여기에 나와요. 입력한 정보는 이 브라우저에만 저장돼요.</div>'; return; }
+    if(!s){ box.innerHTML='<div class="empty-state">생년월일을 넣고 <b>오늘 운세 보기</b>를 누르면 오늘 일진·오행·재물운과 행운의 번호 6개가 여기에 나와요. 이 6개는 🎯 0중복 30 추천의 A줄(사주 1,000원)로 들어가요. 입력한 정보는 이 브라우저에만 저장돼요.</div>'; return; }
     var f=Core.sajuFortune(s,Date.now());
     if(f.error){ box.innerHTML='<div class="empty-state">'+f.error+'</div>'; return; }
     var DOW='일월화수목금토', dateLab=f.t.y+'년 '+f.t.m+'월 '+f.t.d+'일 ('+DOW.charAt(f.t.dow)+')';
@@ -1418,7 +1440,7 @@ var Core=(function(){
     if(f.hour) birthLab+=' · 시주 '+f.hour.name+'시';
     var lk=ELEM_LUCK[f.luckSup];
     var luckHtml='<div class="lucky"><div class="balls">'+f.lucky.map(function(x){ return ball(x.n,{sm:1}); }).join('')+'</div>'+
-      '<div class="lucky-meta"><b>오늘의 행운 번호 힌트</b><br>끝자리 오행으로 오늘 기운 '+Core.elemName(f.today.se)+' 2개 · 내 일간 '+Core.elemName(f.birth.se)+' 2개 · 나를 돕는 기운 '+Core.elemName(f.luckSup)+' 1개에서 뽑았어요.<br>🎯 <b>0중복 30</b> 추천에 이 번호들을 먼저 넣어 드려요.</div></div>'+
+      '<div class="lucky-meta"><b>오늘의 행운 번호 힌트</b><br>끝자리 오행으로 오늘 기운 '+Core.elemName(f.today.se)+' 2개 · 내 일간 '+Core.elemName(f.birth.se)+' 2개 · 나를 돕는 기운 '+Core.elemName(f.luckSup)+' 2개에서 뽑았어요.<br>🎯 <b>0중복 30</b> 추천의 A줄(<b>사주 1,000원</b> 1줄)을 이 6개로 채우고, B~E줄(<b>0중복 4,000원</b> 4줄)은 이 번호를 뺀 나머지에서 겹치지 않게 채워요.</div></div>'+
       '<div class="saju-tags"><span class="chip">행운의 색 '+lk.c+'</span><span class="chip">방향 '+lk.dir+'</span><span class="chip">시간 '+lk.time+'</span></div>';
     box.innerHTML='<div class="saju-res">'+
       '<div class="saju-head"><b>'+dateLab+'</b> · 오늘 일진 <b>'+f.today.name+'일</b>'+tl+'</div>'+
